@@ -1,45 +1,31 @@
 require("dotenv").config();
-
 const express = require("express");
 const axios = require("axios");
 const cors = require("cors");
 
 const app = express();
-
-// Middleware
-app.use(cors()); // permite chamadas do seu front-end
 app.use(express.json());
+app.use(cors());
 
-// Lê configs do .env
 const WHATSAPP_TOKEN = process.env.WHATSAPP_TOKEN;
 const WHATSAPP_PHONE_ID = process.env.WHATSAPP_PHONE_ID;
-const WHATSAPP_DEFAULT_TO = process.env.WHATSAPP_DEFAULT_TO;
+const DEFAULT_TO = process.env.WHATSAPP_DEFAULT_TO;
 
-// Função que chama a API do WhatsApp
-async function enviarMensagemWhatsApp(texto, numeroDestino = WHATSAPP_DEFAULT_TO) {
-  if (!WHATSAPP_TOKEN || !WHATSAPP_PHONE_ID) {
-    console.error("Token ou Phone ID não configurados.");
-    return;
-  }
+// Rota básica só para teste rápido
+app.get("/", (req, res) => {
+  res.send("Backend WhatsApp OK");
+});
 
-  if (!numeroDestino) {
-    console.error("Nenhum número de destino informado.");
-    return;
-  }
-
-  // Mantém só dígitos (remove +, espaços, etc.)
-  numeroDestino = numeroDestino.replace(/\D/g, "");
-
-  const url = `https://graph.facebook.com/v18.0/${WHATSAPP_PHONE_ID}/messages`;
-
+// Rota de teste para ver se o envio funciona
+app.get("/api/test", async (req, res) => {
   try {
-    const response = await axios.post(
-      url,
+    await axios.post(
+      `https://graph.facebook.com/v19.0/${WHATSAPP_PHONE_ID}/messages`,
       {
         messaging_product: "whatsapp",
-        to: numeroDestino,
+        to: DEFAULT_TO,
         type: "text",
-        text: { body: texto },
+        text: { body: "Teste OK! Seu backend está funcionando (Render/Local)." },
       },
       {
         headers: {
@@ -49,48 +35,57 @@ async function enviarMensagemWhatsApp(texto, numeroDestino = WHATSAPP_DEFAULT_TO
       }
     );
 
-    console.log("📨 WhatsApp enviado com sucesso:", response.data);
+    res.json({ ok: true, message: "Mensagem enviada" });
   } catch (error) {
-    console.error(
-      "❌ Erro ao enviar mensagem WhatsApp:",
-      error.response?.data || error.message
-    );
+    console.error("Erro ao enviar mensagem:", error.response?.data || error.message);
+    res
+      .status(500)
+      .json({ error: error.response?.data || error.message || "Erro desconhecido" });
   }
-}
-
-// Rota de teste simples
-app.get("/api/test", async (req, res) => {
-  await enviarMensagemWhatsApp("Teste simples de WhatsApp via backend Node.");
-  res.json({ ok: true, message: "Mensagem de teste enviada. Verifique seu WhatsApp." });
 });
 
-// Rota que seu front-end vai chamar quando salvar uma solicitação
+// Rota que será chamada pelo seu site quando criar uma solicitação
 app.post("/api/whatsapp/solicitacao", async (req, res) => {
   const solicitacao = req.body;
 
-  // Aqui você monta a mensagem do jeito que quiser
-  const mensagem = [
-    "📌 Nova solicitação de boleto!",
-    "",
-    solicitacao.numero ? `Número: ${solicitacao.numero}` : "",
-    solicitacao.fornecedorNome ? `Fornecedor: ${solicitacao.fornecedorNome}` : "",
-    solicitacao.valor ? `Valor: R$ ${solicitacao.valor}` : "",
-    solicitacao.vencimento ? `Vencimento: ${solicitacao.vencimento}` : "",
-    solicitacao.solicitante ? `Solicitante: ${solicitacao.solicitante}` : "",
-    solicitacao.solicitanteNumero ? `Telefone: ${solicitacao.solicitanteNumero}` : "",
-  ]
-    .filter((linha) => linha !== "")
-    .join("\n");
+  const mensagem = `
+📌 Nova solicitação criada:
+• Número: ${solicitacao.numero}
+• Fornecedor: ${solicitacao.fornecedorNome}
+• Valor: R$ ${solicitacao.valor}
+• Vencimento: ${solicitacao.vencimento}
+• Solicitante: ${solicitacao.solicitante}
+• Contato: ${solicitacao.solicitanteNumero}
+• Email: ${solicitacao.solicitanteEmail}
+  `;
 
   try {
-    await enviarMensagemWhatsApp(mensagem);
-    res.json({ ok: true });
-  } catch (e) {
-    res.status(500).json({ ok: false, error: "Erro ao enviar WhatsApp" });
+    await axios.post(
+      `https://graph.facebook.com/v19.0/${WHATSAPP_PHONE_ID}/messages`,
+      {
+        messaging_product: "whatsapp",
+        to: DEFAULT_TO,
+        type: "text",
+        text: { body: mensagem },
+      },
+      {
+        headers: {
+          Authorization: `Bearer ${WHATSAPP_TOKEN}`,
+          "Content-Type": "application/json",
+        },
+      }
+    );
+
+    res.json({ ok: true, message: "Notificação enviada" });
+  } catch (error) {
+    console.error("Erro ao enviar mensagem de solicitação:", error.response?.data || error.message);
+    res
+      .status(500)
+      .json({ error: error.response?.data || error.message || "Erro desconhecido" });
   }
 });
 
-const port = process.env.PORT || 3000;
-app.listen(port, () => {
-  console.log(`🚀 Backend WhatsApp rodando na porta ${port}`);
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => {
+  console.log(`🚀 Backend WhatsApp rodando na porta ${PORT}`);
 });
